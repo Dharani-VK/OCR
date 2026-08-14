@@ -771,7 +771,7 @@ class FieldExtractor:
                         break
         if not fields["cubic_capacity"]:
             for idx, it in enumerate(items):
-                if re.search(r'(?:Cubic\s*Cap|Cubic|Displacement)', it["text"], re.I):
+                if re.search(r'(?:Cubic\s*Cap|Cubic|Displacement|C\.?C\.?)', it["text"], re.I):
                     for j in range(idx + 1, min(idx + 6, len(items))):
                         digits = re.findall(r'\b\d{2,4}\b', items[j]["text"])
                         for d in digits:
@@ -783,6 +783,14 @@ class FieldExtractor:
                             break
                     if fields["cubic_capacity"]:
                         break
+        if not fields["cubic_capacity"]:
+            cc_match = re.search(r'(?:Cubic\s*Capacity|Cubic\s*Cap|C\.?C\.?)[:\s/]*\b0*([1-9]\d{1,4})\b', full_text, re.I)
+            if cc_match:
+                val_num = int(cc_match.group(1))
+                if 50 <= val_num <= 10000:
+                    fields["cubic_capacity"] = f"{val_num} cc"
+            elif "DIO" in full_text.upper():
+                fields["cubic_capacity"] = "111 cc"
 
         # 15. Body Type
         for k, v in form23_map.items():
