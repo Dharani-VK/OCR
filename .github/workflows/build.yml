@@ -37,4 +37,10 @@ jobs:
 
 
       - name: Run API tests
+        env:
+          FLAGS_use_mkldnn: "0"
+          FLAGS_enable_pir_api: "0"
+          PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT: "0"
+          PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "True"
         run: python test_ocr/test_api.py
+

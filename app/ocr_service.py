@@ -1,12 +1,22 @@
 import os
+
+# Disable MKLDNN / PIR backend optimizations that crash on Linux CPU runner
+os.environ["FLAGS_use_mkldnn"] = "0"
+os.environ["FLAGS_enable_pir_api"] = "0"
+os.environ["PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT"] = "0"
+os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
+
 from paddleocr import PaddleOCR
 
 class OCRService:
     def __init__(self, lang='en', use_angle_cls=True):
         try:
-            self.ocr = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang, show_log=False)
+            self.ocr = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang, show_log=False, enable_mkldnn=False)
         except (TypeError, ValueError):
-            self.ocr = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang)
+            try:
+                self.ocr = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang, enable_mkldnn=False)
+            except (TypeError, ValueError):
+                self.ocr = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang)
 
     def extract_text(self, image_path: str):
         if not os.path.exists(image_path):

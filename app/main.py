@@ -308,7 +308,7 @@ async def unified_ocr_extraction(
 # =============================================================================
 @app.post("/api/ocr-sample-dl", tags=["Demo Samples"])
 async def process_sample_dl(req: SampleDLRequest):
-    fname_f = req.filename_front or req.filename or "DL Pavi.jpeg"
+    fname_f = req.filename_front or req.filename or "sample_dl.png"
     fname_b = req.filename_back
 
     front_path = os.path.join(UPLOADS_DIR, fname_f)
@@ -347,8 +347,10 @@ async def process_sample_dl(req: SampleDLRequest):
 
 @app.post("/api/ocr-sample-rc", tags=["Demo Samples"])
 async def process_sample_rc(req: SampleRCRequest):
-    front_path = os.path.join(UPLOADS_DIR, req.filename_front)
-    back_path = os.path.join(UPLOADS_DIR, req.filename_back)
+    f_front = req.filename_front or "kerala RC front 1.png"
+    f_back = req.filename_back or "kerala RC back 1.png"
+    front_path = os.path.join(UPLOADS_DIR, f_front)
+    back_path = os.path.join(UPLOADS_DIR, f_back)
 
     if not os.path.exists(front_path) or not os.path.exists(back_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or both sample RC files not found")
@@ -368,8 +370,8 @@ async def process_sample_rc(req: SampleRCRequest):
         "success": True,
         "doc_type": "RC_BOOK",
         "images": [
-            {"label": "RC Front Side", "url": f"/uploads/{req.filename_front}"},
-            {"label": "RC Back Side", "url": f"/uploads/{req.filename_back}"}
+            {"label": "RC Front Side", "url": f"/uploads/{f_front}"},
+            {"label": "RC Back Side", "url": f"/uploads/{f_back}"}
         ],
         "ocr_lines_front": front_lines,
         "ocr_lines_back": back_lines,
