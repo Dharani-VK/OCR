@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ClaimShield Intelligent OCR & Field Extractor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="app-header">
+            <div class="logo-container">
+                <div class="logo-icon">
+                    <i class="fa-solid fa-shield-halved"></i>
+                </div>
+                <div class="logo-text">
+                    <h1>ClaimShield <span>OCR</span></h1>
+                    <p class="subtitle">AI-Powered Driving Licence & RC Book Document Extraction</p>
+                </div>
+            </div>
+            
+            <!-- Document Dropdown Selection -->
+            <div class="dropdown-container">
+                <label for="docTypeSelect" class="dropdown-label"><i class="fa-solid fa-layer-group"></i> Document Type:</label>
+                <select id="docTypeSelect" class="doc-select" onchange="onDocTypeDropdownChange(this.value)">
+                    <option value="DL">🪪 Driving Licence (DL)</option>
+                    <option value="RC">🚗 Vehicle Registration Certificate (RC Book)</option>
+                </select>
+            </div>
+        </header>
+
+        <!-- Main Content Grid -->
+        <main class="main-grid">
+            <!-- Left Side: Upload & Image Viewer -->
+            <section class="panel upload-panel">
+                <div class="panel-header">
+                    <h2 id="uploadPanelTitle"><i class="fa-solid fa-cloud-arrow-up"></i> DL Document Upload</h2>
+                    <span id="docTypeBadge" class="doc-badge hidden">Detecting...</span>
+                </div>
+
+                <!-- DUAL DROPZONES FOR DRIVING LICENCE (FRONT & BACK REQUIRED) -->
+                <div id="dlUploadSection" class="upload-section">
+                    <div class="rc-dual-notice">
+                        <i class="fa-solid fa-circle-exclamation"></i>
+                        <span><strong>Dual Upload Condition:</strong> You must upload <strong>BOTH DL Front Side and DL Back Side</strong> images to extract fields.</span>
+                    </div>
+
+                    <div class="dual-dropzone-grid">
+                        <!-- DL Front Dropzone -->
+                        <div class="dropzone dual-dropzone" id="dlFrontDropzone">
+                            <input type="file" id="dlFrontInput" accept="image/*" class="file-input">
+                            <div class="dropzone-content">
+                                <div class="dropzone-badge" id="dlFrontBadge"><i class="fa-solid fa-1"></i> Front Side</div>
+                                <div class="upload-icon-wrapper sm">
+                                    <i class="fa-solid fa-id-card"></i>
+                                </div>
+                                <h4 id="dlFrontStatusText">DL Front Upload Area</h4>
+                                <p id="dlFrontSubtext">Drag & drop or click browse</p>
+                                <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('dlFrontInput').click()">
+                                    <i class="fa-solid fa-upload"></i> Browse Front
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- DL Back Dropzone -->
+                        <div class="dropzone dual-dropzone" id="dlBackDropzone">
+                            <input type="file" id="dlBackInput" accept="image/*" class="file-input">
+                            <div class="dropzone-content">
+                                <div class="dropzone-badge" id="dlBackBadge"><i class="fa-solid fa-2"></i> Back Side</div>
+                                <div class="upload-icon-wrapper sm">
+                                    <i class="fa-solid fa-file-contract"></i>
+                                </div>
+                                <h4 id="dlBackStatusText">DL Back Upload Area</h4>
+                                <p id="dlBackSubtext">Drag & drop or click browse</p>
+                                <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('dlBackInput').click()">
+                                    <i class="fa-solid fa-upload"></i> Browse Back
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Status Bar -->
+                    <div id="dlUploadStatus" class="rc-status-bar hidden">
+                        <span id="dlStatusIcon"><i class="fa-solid fa-circle-notch fa-spin"></i></span>
+                        <span id="dlStatusMsg">Waiting for uploads...</span>
+                    </div>
+                </div>
+
+                <!-- DUAL DROPZONES FOR RC BOOK (FRONT & BACK REQUIRED) -->
+                <div id="rcUploadSection" class="upload-section hidden">
+                    <div class="rc-dual-notice">
+                        <i class="fa-solid fa-circle-exclamation"></i>
+                        <span><strong>Dual Upload Condition:</strong> You must upload <strong>BOTH RC Front Side and RC Back Side</strong> images to extract fields.</span>
+                    </div>
+
+                    <div class="dual-dropzone-grid">
+                        <!-- RC Front Dropzone -->
+                        <div class="dropzone dual-dropzone" id="rcFrontDropzone">
+                            <input type="file" id="rcFrontInput" accept="image/*" class="file-input">
+                            <div class="dropzone-content">
+                                <div class="dropzone-badge" id="rcFrontBadge"><i class="fa-solid fa-1"></i> Front Side</div>
+                                <div class="upload-icon-wrapper sm">
+                                    <i class="fa-solid fa-id-card"></i>
+                                </div>
+                                <h4 id="rcFrontStatusText">RC Front Upload Area</h4>
+                                <p id="rcFrontSubtext">Drag & drop or click browse</p>
+                                <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('rcFrontInput').click()">
+                                    <i class="fa-solid fa-upload"></i> Browse Front
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- RC Back Dropzone -->
+                        <div class="dropzone dual-dropzone" id="rcBackDropzone">
+                            <input type="file" id="rcBackInput" accept="image/*" class="file-input">
+                            <div class="dropzone-content">
+                                <div class="dropzone-badge" id="rcBackBadge"><i class="fa-solid fa-2"></i> Back Side</div>
+                                <div class="upload-icon-wrapper sm">
+                                    <i class="fa-solid fa-file-contract"></i>
+                                </div>
+                                <h4 id="rcBackStatusText">RC Back Upload Area</h4>
+                                <p id="rcBackSubtext">Drag & drop or click browse</p>
+                                <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('rcBackInput').click()">
+                                    <i class="fa-solid fa-upload"></i> Browse Back
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Status Bar -->
+                    <div id="rcUploadStatus" class="rc-status-bar hidden">
+                        <span id="rcStatusIcon"><i class="fa-solid fa-circle-notch fa-spin"></i></span>
+                        <span id="rcStatusMsg">Waiting for uploads...</span>
+                    </div>
+                </div>
+
+                <!-- Demo Samples Section -->
+                <div class="sample-section">
+                    <span class="sample-label">Try Demo Samples:</span>
+                    <div class="sample-buttons">
+                        <button class="btn btn-outline" onclick="loadSampleDL('DL Pavi.jpeg', 'DL Pavi.jpeg')">
+                            <i class="fa-solid fa-id-card"></i> Demo Dual DL
+                        </button>
+                        <button class="btn btn-outline" onclick="loadSampleRC('RC front.jpeg', 'RC  back.jpeg')">
+                            <i class="fa-solid fa-credit-card"></i> Demo Smart Card RC
+                        </button>
+                        <button class="btn btn-outline" onclick="loadSampleRC('AppaRC front.jpeg', 'AppaRC back.jpeg')">
+                            <i class="fa-solid fa-book"></i> Demo Form 23 RC
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Preview Container with Image Tabs -->
+                <div class="preview-container hidden" id="previewContainer">
+                    <div class="preview-header">
+                        <div class="preview-tabs" id="previewTabs">
+                            <!-- Populated dynamically -->
+                        </div>
+                        <div class="preview-controls">
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="toggleBoxes" checked onchange="toggleBoundingBoxes()">
+                                <span class="slider"></span>
+                                <span class="toggle-label">Boxes</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="image-wrapper" id="imageWrapper">
+                        <img id="imagePreview" src="" alt="Document Preview">
+                        <canvas id="bboxCanvas"></canvas>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right Side: Extraction Results -->
+            <section class="panel results-panel">
+                <div class="panel-header">
+                    <h2><i class="fa-solid fa-bolt"></i> Extraction Results</h2>
+                    <div class="results-actions hidden" id="resultsActions">
+                        <button class="btn btn-sm btn-outline" onclick="copyJSON()">
+                            <i class="fa-solid fa-copy"></i> Copy JSON
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Loader -->
+                <div class="loader-wrapper hidden" id="loader">
+                    <div class="spinner"></div>
+                    <p class="loader-text" id="loaderText">Running PaddleOCR on document...</p>
+                </div>
+
+                <!-- Initial Empty State -->
+                <div class="empty-state" id="emptyState">
+                    <div class="empty-icon"><i class="fa-solid fa-magnifying-glass-doc"></i></div>
+                    <h3 id="emptyStateTitle">Select Document & Upload</h3>
+                    <p id="emptyStateDesc">Upload Driving Licence or BOTH Front and Back sides of RC Book to extract structured fields.</p>
+                </div>
+
+                <!-- Results Content -->
+                <div class="results-content hidden" id="resultsContent">
+                    <!-- Extracted Cards Grid -->
+                    <div class="cards-grid" id="cardsGrid">
+                        <!-- Dynamically populated -->
+                    </div>
+
+                    <!-- Raw OCR Text Accordion -->
+                    <div class="raw-text-section">
+                        <div class="accordion-header" onclick="toggleRawText()">
+                            <span><i class="fa-solid fa-list-check"></i> Raw OCR Text (<span id="rawCount">0</span> items detected)</span>
+                            <i class="fa-solid fa-chevron-down" id="rawChevron"></i>
+                        </div>
+                        <div class="raw-text-body hidden" id="rawTextBody">
+                            <ul class="raw-list" id="rawList"></ul>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="/static/script.js"></script>
+</body>
+</html>

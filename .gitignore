@@ -1,0 +1,32 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual Environment
+venv/
+env/
+ENV/
+.env
+
+# PaddleOCR Models and Cache
+.paddleocr/
+ppocr_img/
+inference/
+
+# OS-specific files
+.DS_Store
+Thumbs.db
+
+# IDE settings
+.vscode/
+.idea/
+.agents/
+
+# Temporary files and logs
+*.log
+scratch/
+temp/
+uploads/
+upload/
+
