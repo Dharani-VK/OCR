@@ -3,7 +3,10 @@ from paddleocr import PaddleOCR
 
 class OCRService:
     def __init__(self, lang='en', use_angle_cls=True):
-        self.ocr = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang, show_log=False)
+        try:
+            self.ocr = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang, show_log=False)
+        except (TypeError, ValueError):
+            self.ocr = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang)
 
     def extract_text(self, image_path: str):
         if not os.path.exists(image_path):
