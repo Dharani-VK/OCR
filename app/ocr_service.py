@@ -1,4 +1,5 @@
 import os
+import threading
 
 # Disable MKLDNN / PIR backend optimizations that crash on Linux CPU runner
 os.environ["FLAGS_use_mkldnn"] = "0"
@@ -9,23 +10,34 @@ os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
 from paddleocr import PaddleOCR
 
 class OCRService:
-    def __init__(self, lang='en', use_angle_cls=True):
+    def __init__(self, lang='en', use_angle_cls=False):
+        self.lang = lang
+        self.use_angle_cls = use_angle_cls
+        self.lock = threading.Lock()
+        self._init_ocr()
+
+    def _init_ocr(self):
         try:
-            self.ocr = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang, show_log=False, enable_mkldnn=False)
+            self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang, show_log=False, enable_mkldnn=False)
         except (TypeError, ValueError):
             try:
-                self.ocr = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang, enable_mkldnn=False)
+                self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang, enable_mkldnn=False)
             except (TypeError, ValueError):
-                self.ocr = PaddleOCR(use_angle_cls=use_angle_cls, lang=lang)
+                self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang)
 
     def extract_text(self, image_path: str):
         if not os.path.exists(image_path):
             raise FileNotFoundError(f"Image not found: {image_path}")
 
-        try:
-            results = self.ocr.ocr(image_path, cls=True)
-        except Exception:
-            results = self.ocr.ocr(image_path)
+        with self.lock:
+            try:
+                results = self.ocr.ocr(image_path, cls=False)
+            except Exception as e:
+                try:
+                    results = self.ocr.ocr(image_path)
+                except Exception:
+                    self._init_ocr()
+                    results = self.ocr.ocr(image_path)
 
         extracted_data = []
         if not results:
