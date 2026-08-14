@@ -1,6 +1,5 @@
 name: ClaimShield OCR Build
 
-
 on:
   push:
     branches:
@@ -8,33 +7,31 @@ on:
   pull_request:
     branches:
       - main
-
+  workflow_dispatch:
 
 jobs:
   build-and-test:
-
-
     runs-on: ubuntu-latest
-
 
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
-
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11.9"
 
+      - name: Install System Dependencies for OpenCV & Paddle
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libglib2.0-0 libgomp1
 
       - name: Upgrade pip
         run: python -m pip install --upgrade pip
 
-
       - name: Install dependencies
         run: pip install -r requirements.txt
-
 
       - name: Run API tests
         env:
@@ -44,3 +41,10 @@ jobs:
           PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "True"
         run: python test_ocr/test_api.py
 
+      - name: Run Unit & OCR tests
+        env:
+          FLAGS_use_mkldnn: "0"
+          FLAGS_enable_pir_api: "0"
+          PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT: "0"
+          PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: "True"
+        run: python test_ocr/test_ocr.py
