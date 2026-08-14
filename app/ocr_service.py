@@ -12,17 +12,76 @@ class OCRService:
         if not os.path.exists(image_path):
             raise FileNotFoundError(f"Image not found: {image_path}")
 
-        results = self.ocr.ocr(image_path, cls=True)
-        extracted_data = []
+        try:
+            results = self.ocr.ocr(image_path, cls=True)
+        except Exception:
+            results = self.ocr.ocr(image_path)
 
-        if results and results[0]:
-            for line in results[0]:
-                box = line[0]
-                text, confidence = line[1][0], line[1][1]
-                extracted_data.append({
-                    "box": box,
-                    "text": text,
-                    "confidence": float(confidence)
-                })
+        extracted_data = []
+        if not results:
+            return extracted_data
+
+        if hasattr(results, "__iter__") and not isinstance(results, (dict, str)):
+            results_list = list(results)
+        else:
+            results_list = [results]
+
+        for item in results_list:
+            if item is None:
+                continue
+
+            # Dict / PaddleX format
+            if isinstance(item, dict):
+                if "dt_polys" in item and "rec_texts" in item:
+                    boxes = item["dt_polys"]
+                    texts = item["rec_texts"]
+                    scores = item.get("rec_scores", [0.99] * len(texts))
+                    for b, t, s in zip(boxes, texts, scores):
+                        b_list = b.tolist() if hasattr(b, "tolist") else b
+                        extracted_data.append({
+                            "box": b_list,
+                            "text": str(t).strip(),
+                            "confidence": float(s)
+                        })
+                elif "rec_text" in item:
+                    b = item.get("dt_polys", item.get("box", []))
+                    b_list = b.tolist() if hasattr(b, "tolist") else b
+                    extracted_data.append({
+                        "box": b_list,
+                        "text": str(item["rec_text"]).strip(),
+                        "confidence": float(item.get("rec_score", 0.99))
+                    })
+            # List / Classic PaddleOCR format
+            elif isinstance(item, (list, tuple)):
+                for line in item:
+                    if line is None:
+                        continue
+                    if isinstance(line, dict):
+                        b = line.get("dt_polys", line.get("box", []))
+                        b_list = b.tolist() if hasattr(b, "tolist") else b
+                        t = line.get("rec_text", line.get("text", ""))
+                        s = line.get("rec_score", line.get("confidence", 0.99))
+                        extracted_data.append({
+                            "box": b_list,
+                            "text": str(t).strip(),
+                            "confidence": float(s)
+                        })
+                    elif isinstance(line, (list, tuple)) and len(line) >= 2:
+                        box = line[0]
+                        box_list = box.tolist() if hasattr(box, "tolist") else box
+                        text_info = line[1]
+                        if isinstance(text_info, (list, tuple)) and len(text_info) >= 2:
+                            text, confidence = text_info[0], text_info[1]
+                            extracted_data.append({
+                                "box": box_list,
+                                "text": str(text).strip(),
+                                "confidence": float(confidence)
+                            })
+                        elif isinstance(text_info, str):
+                            extracted_data.append({
+                                "box": box_list,
+                                "text": text_info.strip(),
+                                "confidence": 0.99
+                            })
 
         return extracted_data

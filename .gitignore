@@ -28,3 +28,9 @@ Thumbs.db
 scratch/
 temp/
 
+# Uploads directory - ignore private/sensitive real documents
+uploads/*
+!uploads/kerala RC front 1.png
+!uploads/kerala RC back 1.png
+!uploads/sample_dl.png
+
