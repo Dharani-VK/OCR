@@ -7,6 +7,8 @@ os.environ["FLAGS_enable_pir_api"] = "0"
 os.environ["PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT"] = "0"
 os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
 
+import paddle
+import paddle.inference as inference
 from paddleocr import PaddleOCR
 
 class OCRService:
@@ -16,14 +18,46 @@ class OCRService:
         self.lock = threading.Lock()
         self._init_ocr()
 
+    def _patch_predictor_no_ir(self, predictor_obj, model_dir):
+        """Fix OneDNN fused operator bug on CPU by disabling faulty IR optimizations."""
+        if not predictor_obj or not model_dir:
+            return
+        try:
+            model_file = os.path.join(model_dir, "inference.pdmodel")
+            params_file = os.path.join(model_dir, "inference.pdiparams")
+            if not os.path.exists(model_file):
+                model_file = os.path.join(model_dir, "model.pdmodel")
+            if not os.path.exists(params_file):
+                params_file = os.path.join(model_dir, "model.pdiparams")
+
+            if os.path.exists(model_file) and os.path.exists(params_file):
+                config = inference.Config(model_file, params_file)
+                config.disable_gpu()
+                config.disable_glog_info()
+                config.switch_ir_optim(False)
+                config.switch_use_feed_fetch_ops(False)
+                predictor_obj.predictor = inference.create_predictor(config)
+                predictor_obj.input_tensor = predictor_obj.predictor.get_input_handle(predictor_obj.predictor.get_input_names()[0])
+                predictor_obj.output_tensors = [predictor_obj.predictor.get_output_handle(name) for name in predictor_obj.predictor.get_output_names()]
+        except Exception as e:
+            print(f"[Warning] Failed to patch predictor with no IR optim: {e}")
+
     def _init_ocr(self):
         try:
-            self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang, show_log=False, enable_mkldnn=False)
+            self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang, show_log=False, enable_mkldnn=False, use_gpu=False)
         except (TypeError, ValueError):
             try:
-                self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang, enable_mkldnn=False)
+                self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang, enable_mkldnn=False, use_gpu=False)
             except (TypeError, ValueError):
                 self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang)
+
+        # Apply CPU OneDNN fix to sub-models
+        if hasattr(self.ocr, 'text_detector') and hasattr(self.ocr, 'args') and hasattr(self.ocr.args, 'det_model_dir'):
+            self._patch_predictor_no_ir(self.ocr.text_detector, self.ocr.args.det_model_dir)
+        if hasattr(self.ocr, 'text_recognizer') and hasattr(self.ocr, 'args') and hasattr(self.ocr.args, 'rec_model_dir'):
+            self._patch_predictor_no_ir(self.ocr.text_recognizer, self.ocr.args.rec_model_dir)
+        if hasattr(self.ocr, 'text_classifier') and hasattr(self.ocr, 'args') and hasattr(self.ocr.args, 'cls_model_dir'):
+            self._patch_predictor_no_ir(self.ocr.text_classifier, self.ocr.args.cls_model_dir)
 
     def extract_text(self, image_path: str):
         if not os.path.exists(image_path):
