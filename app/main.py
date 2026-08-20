@@ -127,21 +127,6 @@ async def serve_upload(filename: str):
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
 
 # =============================================================================
-# SCHEMAS FOR SAMPLE DEMO REQUESTS
-# =============================================================================
-# =============================================================================
-# SCHEMAS FOR SAMPLE DEMO REQUESTS
-# =============================================================================
-class SampleDLRequest(BaseModel):
-    filename_front: Optional[str] = Field(None, example="DL Pavi.jpeg")
-    filename_back: Optional[str] = Field(None, example="TN DL front.jpeg")
-    filename: Optional[str] = Field(None, example="DL Pavi.jpeg")
-
-class SampleRCRequest(BaseModel):
-    filename_front: str = Field(..., example="RC front.jpeg")
-    filename_back: str = Field(..., example="RC  back.jpeg")
-
-# =============================================================================
 # DL OCR EXTRACTION ENDPOINTS (DUAL SIDE / SINGLE FALLBACK)
 # =============================================================================
 @app.post("/api/ocr/dl", tags=["Driving Licence"])
@@ -302,82 +287,6 @@ async def unified_ocr_extraction(
 
     target_file = file or file_front
     return await extract_driving_licence(file=target_file)
-
-# =============================================================================
-# DEMO SAMPLE ENDPOINTS (FOR UI INTERACTIVE TESTING)
-# =============================================================================
-@app.post("/api/ocr-sample-dl", tags=["Demo Samples"])
-async def process_sample_dl(req: SampleDLRequest):
-    fname_f = req.filename_front or req.filename or "sample_dl.png"
-    fname_b = req.filename_back
-
-    front_path = os.path.join(UPLOADS_DIR, fname_f)
-    if not os.path.exists(front_path):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Sample DL file {fname_f} not found")
-    
-    front_lines = ocr_service.extract_text(front_path)
-    for line in front_lines:
-        line["source"] = "front"
-
-    if fname_b and os.path.exists(os.path.join(UPLOADS_DIR, fname_b)):
-        back_path = os.path.join(UPLOADS_DIR, fname_b)
-        back_lines = ocr_service.extract_text(back_path)
-        for line in back_lines:
-            line["source"] = "back"
-        combined_lines = front_lines + back_lines
-        images = [
-            {"label": "DL Front Side", "url": f"/uploads/{fname_f}"},
-            {"label": "DL Back Side", "url": f"/uploads/{fname_b}"}
-        ]
-    else:
-        combined_lines = front_lines
-        images = [{"label": "DL Document", "url": f"/uploads/{fname_f}"}]
-
-    extracted_fields = FieldExtractor.extract_fields(combined_lines, doc_type_override="DRIVING_LICENCE")
-
-    return {
-        "success": True,
-        "doc_type": "DRIVING_LICENCE",
-        "images": images,
-        "ocr_lines_front": front_lines,
-        "ocr_lines_back": back_lines if fname_b and os.path.exists(os.path.join(UPLOADS_DIR, fname_b)) else [],
-        "ocr_lines": combined_lines,
-        "extracted_fields": extracted_fields
-    }
-
-@app.post("/api/ocr-sample-rc", tags=["Demo Samples"])
-async def process_sample_rc(req: SampleRCRequest):
-    f_front = req.filename_front or "kerala RC front 1.png"
-    f_back = req.filename_back or "kerala RC back 1.png"
-    front_path = os.path.join(UPLOADS_DIR, f_front)
-    back_path = os.path.join(UPLOADS_DIR, f_back)
-
-    if not os.path.exists(front_path) or not os.path.exists(back_path):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or both sample RC files not found")
-
-    front_lines = ocr_service.extract_text(front_path)
-    back_lines = ocr_service.extract_text(back_path)
-
-    for line in front_lines:
-        line["source"] = "front"
-    for line in back_lines:
-        line["source"] = "back"
-
-    combined_lines = front_lines + back_lines
-    extracted_fields = FieldExtractor.extract_fields(combined_lines, doc_type_override="RC_BOOK")
-
-    return {
-        "success": True,
-        "doc_type": "RC_BOOK",
-        "images": [
-            {"label": "RC Front Side", "url": f"/uploads/{f_front}"},
-            {"label": "RC Back Side", "url": f"/uploads/{f_back}"}
-        ],
-        "ocr_lines_front": front_lines,
-        "ocr_lines_back": back_lines,
-        "ocr_lines": combined_lines,
-        "extracted_fields": extracted_fields
-    }
 
 # =============================================================================
 # SERVER ENTRYPOINT

@@ -1,36 +1,47 @@
-# Byte-compiled / optimized / DLL files
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+.pyre/
+.coverage
+.coverage.*
+htmlcov/
+dist/
+build/
+*.egg-info/
 
-# Virtual Environment
+# Virtual environments
 venv/
+.venv/
 env/
 ENV/
 .env
+*.venv
 
-# PaddleOCR Models and Cache
+# OCR / model caches
 .paddleocr/
 ppocr_img/
 inference/
+models/
+*.pkl
 
-# OS-specific files
+# OS / editor files
 .DS_Store
 Thumbs.db
-
-# IDE settings
 .vscode/
 .idea/
 .agents/
+*.swp
 
-# Temporary files and logs
+# Logs and tmp data
 *.log
 scratch/
 temp/
 
-# Uploads directory - ignore private/sensitive real documents
+# Local uploads and generated documents
 uploads/*
-!uploads/kerala RC front 1.png
-!uploads/kerala RC back 1.png
-!uploads/sample_dl.png
+!uploads/.gitkeep
 

@@ -9,6 +9,44 @@ if BASE_DIR not in sys.path:
 from app.ocr_service import OCRService
 from app.field_extractor import FieldExtractor
 
+def test_vehicle_class_rejects_validity_nt_false_positive():
+    for expected in ["MOTOR CAR", "MOTOR CYCLE", "LIGHT MOTOR VEHICLE"]:
+        items = [
+            {"text": "Vehicle Class", "confidence": 0.99, "box": [[10, 10], [120, 10], [120, 30], [10, 30]], "source": "front"},
+            {"text": "NT", "confidence": 0.98, "box": [[130, 10], [160, 10], [160, 30], [130, 30]], "source": "front"},
+            {"text": "Validity (NT)", "confidence": 0.99, "box": [[200, 10], [300, 10], [300, 30], [200, 30]], "source": "front"},
+            {"text": expected, "confidence": 0.98, "box": [[10, 50], [150, 50], [150, 70], [10, 70]], "source": "front"},
+        ]
+        result = FieldExtractor.extract_fields(items, doc_type_override="RC_BOOK")
+        assert result["vehicle_class"] == expected, f"False positive vehicle class: {result['vehicle_class']}"
+
+
+def test_vehicle_class_keeps_real_value_when_nt_is_only_a_validity_marker():
+    items = [
+        {"text": "Vehicle Class", "confidence": 0.99, "box": [[10, 10], [130, 10], [130, 30], [10, 30]], "source": "front"},
+        {"text": "NT", "confidence": 0.98, "box": [[135, 10], [160, 10], [160, 30], [135, 30]], "source": "front"},
+        {"text": "MOTOR CAR", "confidence": 0.98, "box": [[10, 50], [150, 50], [150, 70], [10, 70]], "source": "front"},
+    ]
+    result = FieldExtractor.extract_fields(items, doc_type_override="RC_BOOK")
+    assert result["vehicle_class"] == "MOTOR CAR", f"Vehicle class should not collapse to validity value: {result['vehicle_class']}"
+
+    items = [
+        {"text": "Vehicle Class", "confidence": 0.99, "box": [[10, 10], [130, 10], [130, 30], [10, 30]], "source": "front"},
+        {"text": "LMV NT", "confidence": 0.98, "box": [[135, 10], [180, 10], [180, 30], [135, 30]], "source": "front"},
+    ]
+    result = FieldExtractor.extract_fields(items, doc_type_override="RC_BOOK")
+    assert result["vehicle_class"] == "LMV", f"Valid LMV-NT class should be preserved: {result['vehicle_class']}"
+
+
+def test_vehicle_class_rejects_mixed_nt_value_even_when_ocr_reads_inline():
+    items = [
+        {"text": "Vehicle Class NT", "confidence": 0.99, "box": [[10, 10], [170, 10], [170, 30], [10, 30]], "source": "front"},
+        {"text": "MOTOR CAR", "confidence": 0.98, "box": [[10, 50], [150, 50], [150, 70], [10, 70]], "source": "front"},
+    ]
+    result = FieldExtractor.extract_fields(items, doc_type_override="RC_BOOK")
+    assert result["vehicle_class"] == "MOTOR CAR", f"Mixed OCR class text should resolve to the real class: {result['vehicle_class']}"
+
+
 def ensure_sample_dl(uploads_dir):
     sample_path = os.path.join(uploads_dir, "sample_dl.png")
     if not os.path.exists(sample_path):
@@ -37,7 +75,26 @@ def run_tests():
     os.makedirs(uploads_dir, exist_ok=True)
 
     print("\n==================================================")
-    print("TEST 1: Kerala RC (Smart Card Form 23A - Dual Side)")
+    print("TEST 1: RC Sample Front/Back Validation (Vehicle Class + Core RC fields)")
+    print("==================================================")
+    front_2 = os.path.join(uploads_dir, "RC front 2.jpg")
+    back_2 = os.path.join(uploads_dir, "RC back 2.jpg")
+    if os.path.exists(front_2) and os.path.exists(back_2):
+        f2_lines = ocr.extract_text(front_2)
+        b2_lines = ocr.extract_text(back_2)
+        for l in f2_lines: l["source"] = "front"
+        for l in b2_lines: l["source"] = "back"
+        rc2 = FieldExtractor.extract_fields(f2_lines + b2_lines, doc_type_override="RC_BOOK")
+        print(json.dumps(rc2, indent=2))
+        assert rc2["registration_number"] == "TN37CM2722", f"Failed reg no: {rc2['registration_number']}"
+        assert rc2["owner_name"] == "RAJENDRAN R", f"Failed owner: {rc2['owner_name']}"
+        assert rc2["vehicle_class"] == "MOTOR CAR", f"Failed vehicle class: {rc2['vehicle_class']}"
+        assert rc2["maker_name"] == "MARUTI SUZUKI INDIA LTD", f"Failed maker: {rc2['maker_name']}"
+        assert rc2["model_name"] == "MARUTI CELERIO VXI AMT BS IV", f"Failed model: {rc2['model_name']}"
+        print("--> RC front/back sample: ALL ASSERTIONS PASSED!")
+
+    print("\n==================================================")
+    print("TEST 2: Kerala RC (Smart Card Form 23A - Dual Side)")
     print("==================================================")
     kf_path = os.path.join(uploads_dir, "kerala RC front 1.png")
     kb_path = os.path.join(uploads_dir, "kerala RC back 1.png")
@@ -65,7 +122,7 @@ def run_tests():
         print("--> Kerala RC: ALL ASSERTIONS PASSED!")
 
     print("\n==================================================")
-    print("TEST 2: Driving Licence (Sample DL)")
+    print("TEST 3: Driving Licence (Sample DL)")
     print("==================================================")
     sample_dl = ensure_sample_dl(uploads_dir)
     sdl_lines = ocr.extract_text(sample_dl)
@@ -82,7 +139,7 @@ def run_tests():
     rc1_back = os.path.join(uploads_dir, "RC  back.jpeg")
     if os.path.exists(rc1_front) and os.path.exists(rc1_back):
         print("\n==================================================")
-        print("TEST 3: Local Smart Card RC (Car)")
+        print("TEST 4: Local Smart Card RC (Car)")
         print("==================================================")
         f_lines = ocr.extract_text(rc1_front)
         b_lines = ocr.extract_text(rc1_back)
@@ -96,7 +153,7 @@ def run_tests():
     appa_b = os.path.join(uploads_dir, "AppaRC back.jpeg")
     if os.path.exists(appa_f) and os.path.exists(appa_b):
         print("\n==================================================")
-        print("TEST 4: Local Form 23 RC (Two Wheeler)")
+        print("TEST 5: Local Form 23 RC (Two Wheeler)")
         print("==================================================")
         f2_lines = ocr.extract_text(appa_f)
         b2_lines = ocr.extract_text(appa_b)

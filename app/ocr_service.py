@@ -7,15 +7,29 @@ os.environ["FLAGS_enable_pir_api"] = "0"
 os.environ["PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT"] = "0"
 os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
 
-import paddle
-import paddle.inference as inference
-from paddleocr import PaddleOCR
+try:
+    import paddle
+    import paddle.inference as inference
+    from paddleocr import PaddleOCR
+    PADDLE_AVAILABLE = True
+except Exception:
+    PADDLE_AVAILABLE = False
+
+try:
+    import pytesseract
+    from PIL import Image
+    PYTESSERACT_AVAILABLE = True
+except Exception:
+    PYTESSERACT_AVAILABLE = False
+
 
 class OCRService:
     def __init__(self, lang='en', use_angle_cls=False):
         self.lang = lang
         self.use_angle_cls = use_angle_cls
         self.lock = threading.Lock()
+        self.ocr = None
+        self.use_paddle = False
         self._init_ocr()
 
     def _patch_predictor_no_ir(self, predictor_obj, model_dir):
@@ -43,36 +57,76 @@ class OCRService:
             print(f"[Warning] Failed to patch predictor with no IR optim: {e}")
 
     def _init_ocr(self):
-        try:
-            self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang, show_log=False, enable_mkldnn=False, use_gpu=False)
-        except (TypeError, ValueError):
+        # Prefer PaddleOCR if available, otherwise fall back to pytesseract when possible
+        if PADDLE_AVAILABLE:
             try:
-                self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang, enable_mkldnn=False, use_gpu=False)
+                self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang, show_log=False, enable_mkldnn=False, use_gpu=False)
+                self.use_paddle = True
             except (TypeError, ValueError):
-                self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang)
+                try:
+                    self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang, enable_mkldnn=False, use_gpu=False)
+                    self.use_paddle = True
+                except (TypeError, ValueError):
+                    self.ocr = PaddleOCR(use_angle_cls=self.use_angle_cls, lang=self.lang)
+                    self.use_paddle = True
 
-        # Apply CPU OneDNN fix to sub-models
-        if hasattr(self.ocr, 'text_detector') and hasattr(self.ocr, 'args') and hasattr(self.ocr.args, 'det_model_dir'):
-            self._patch_predictor_no_ir(self.ocr.text_detector, self.ocr.args.det_model_dir)
-        if hasattr(self.ocr, 'text_recognizer') and hasattr(self.ocr, 'args') and hasattr(self.ocr.args, 'rec_model_dir'):
-            self._patch_predictor_no_ir(self.ocr.text_recognizer, self.ocr.args.rec_model_dir)
-        if hasattr(self.ocr, 'text_classifier') and hasattr(self.ocr, 'args') and hasattr(self.ocr.args, 'cls_model_dir'):
-            self._patch_predictor_no_ir(self.ocr.text_classifier, self.ocr.args.cls_model_dir)
+            # Apply CPU OneDNN fix to sub-models
+            if hasattr(self.ocr, 'text_detector') and hasattr(self.ocr, 'args') and hasattr(self.ocr.args, 'det_model_dir'):
+                self._patch_predictor_no_ir(self.ocr.text_detector, self.ocr.args.det_model_dir)
+            if hasattr(self.ocr, 'text_recognizer') and hasattr(self.ocr, 'args') and hasattr(self.ocr.args, 'rec_model_dir'):
+                self._patch_predictor_no_ir(self.ocr.text_recognizer, self.ocr.args.rec_model_dir)
+            if hasattr(self.ocr, 'text_classifier') and hasattr(self.ocr, 'args') and hasattr(self.ocr.args, 'cls_model_dir'):
+                self._patch_predictor_no_ir(self.ocr.text_classifier, self.ocr.args.cls_model_dir)
+        else:
+            # Paddle not available; rely on pytesseract if present. Otherwise keep ocr None and allow caller to handle.
+            self.ocr = None
+            self.use_paddle = False
 
     def extract_text(self, image_path: str):
         if not os.path.exists(image_path):
             raise FileNotFoundError(f"Image not found: {image_path}")
 
-        with self.lock:
-            try:
-                results = self.ocr.ocr(image_path, cls=False)
-            except Exception as e:
+        # If PaddleOCR is available and initialized, use it
+        if self.use_paddle and self.ocr is not None:
+            with self.lock:
                 try:
-                    results = self.ocr.ocr(image_path)
-                except Exception:
-                    self._init_ocr()
-                    results = self.ocr.ocr(image_path)
+                    results = self.ocr.ocr(image_path, cls=False)
+                except Exception as e:
+                    try:
+                        results = self.ocr.ocr(image_path)
+                    except Exception:
+                        self._init_ocr()
+                        results = self.ocr.ocr(image_path)
+        else:
+            # Fallback: use pytesseract if available
+            if PYTESSERACT_AVAILABLE:
+                try:
+                    img = Image.open(image_path).convert('RGB')
+                    data = pytesseract.image_to_data(img, output_type=pytesseract.Output.DICT)
+                    extracted_data = []
+                    n_boxes = len(data.get('text', []))
+                    for i in range(n_boxes):
+                        text = data['text'][i].strip()
+                        if not text:
+                            continue
+                        left = int(data['left'][i])
+                        top = int(data['top'][i])
+                        width = int(data['width'][i])
+                        height = int(data['height'][i])
+                        conf = float(data['conf'][i]) if data['conf'][i] not in (None, '') else 0.0
+                        box = [[left, top], [left + width, top], [left + width, top + height], [left, top + height]]
+                        extracted_data.append({
+                            'box': box,
+                            'text': text,
+                            'confidence': conf / 100.0 if conf > 1 else conf
+                        })
+                    return extracted_data
+                except Exception as e:
+                    raise RuntimeError(f"Fallback pytesseract OCR failed: {e}")
+            else:
+                raise RuntimeError("No OCR backend available. Install 'paddleocr' or 'pytesseract' and tesseract binary.")
 
+        # If we reached here with Paddle results processed above, convert Paddle results
         extracted_data = []
         if not results:
             return extracted_data

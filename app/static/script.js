@@ -270,56 +270,6 @@ function checkAndTriggerRCOCR() {
     }
 }
 
-/* Sample Loaders */
-function loadSampleDL(filenameFront, filenameBack) {
-    switchDocMode('DL');
-
-    markDropzoneUploaded('dlFrontDropzone', 'dlFrontBadge', 'dlFrontStatusText', 'dlFrontSubtext', 'Front Side', filenameFront);
-    if (filenameBack) {
-        markDropzoneUploaded('dlBackDropzone', 'dlBackBadge', 'dlBackStatusText', 'dlBackSubtext', 'Back Side', filenameBack);
-    }
-
-    const previewImgs = [{ label: "DL Front Side", url: `/uploads/${filenameFront}` }];
-    if (filenameBack) {
-        previewImgs.push({ label: "DL Back Side", url: `/uploads/${filenameBack}` });
-    }
-    setupPreviewImages(previewImgs);
-
-    showLoader("Running PaddleOCR on Sample DL...");
-
-    fetch('/api/ocr-sample-dl', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filename_front: filenameFront, filename_back: filenameBack })
-    })
-    .then(res => res.json())
-    .then(data => renderResults(data))
-    .catch(err => { alert('Error processing sample DL: ' + err); hideLoader(); });
-}
-
-function loadSampleRC(filenameFront, filenameBack) {
-    switchDocMode('RC');
-
-    markDropzoneUploaded('rcFrontDropzone', 'rcFrontBadge', 'rcFrontStatusText', 'rcFrontSubtext', 'Front Side', filenameFront);
-    markDropzoneUploaded('rcBackDropzone', 'rcBackBadge', 'rcBackStatusText', 'rcBackSubtext', 'Back Side', filenameBack);
-
-    setupPreviewImages([
-        { label: "RC Front Side", url: `/uploads/${filenameFront}` },
-        { label: "RC Back Side", url: `/uploads/${filenameBack}` }
-    ]);
-
-    showLoader("Extracting combined fields from RC Front + Back...");
-
-    fetch('/api/ocr-sample-rc', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filename_front: filenameFront, filename_back: filenameBack })
-    })
-    .then(res => res.json())
-    .then(data => renderResults(data))
-    .catch(err => { alert('Error processing sample RC: ' + err); hideLoader(); });
-}
-
 /* Multi-Image Preview Management */
 function setupPreviewImages(images) {
     const container = document.getElementById('previewContainer');

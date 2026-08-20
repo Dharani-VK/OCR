@@ -606,28 +606,87 @@ class FieldExtractor:
             fields["fuel_type"] = fuel_m.group(1).upper()
 
         # 9. Vehicle Class
+        vehicle_class_candidates = [
+            "MOTOR CAR", "MOTOR CYCLE", "MOTOR CAB", "LIGHT MOTOR VEHICLE",
+            "HEAVY GOODS VEHICLE", "GOODS CARRIAGE", "BUS", "TRACTOR",
+            "SCOOTER", "LMV", "LMV-NT", "LMV-TR", "3W-NT", "3W-TR",
+            "THREE WHEELER", "HGV"
+        ]
+
+        def _normalize_vehicle_class(candidate: str):
+            if not candidate:
+                return None
+
+            cand = str(candidate).upper().strip()
+            cand = cand.replace("(", " ").replace(")", " ")
+            cand = re.sub(r'[^A-Z0-9]+', ' ', cand)
+            cand = re.sub(r'\s+', ' ', cand).strip()
+            if not cand:
+                return None
+
+            # Bare validity markers are not a vehicle class, but valid class variants such as
+            # "LMV NT" / "LMV TR" / "LMV-NT" / "LMV-TR" should still be accepted.
+            bare_tokens = {"NT", "TR", "VALIDITY", "REGN", "DATE", "MAKER", "CHASSIS", "ENGINE", "TN", "KL", "AP", "TS", "MH", "KA", "DL", "GJ", "HR", "UP", "MP"}
+            if cand in bare_tokens or re.fullmatch(r'(?:NT|TR|VALIDITY|REGN|DATE|MAKER|CHASSIS|ENGINE|TN|KL|AP|TS|MH|KA|DL|GJ|HR|UP|MP|\d+)', cand):
+                return None
+
+            cleaned = re.sub(r'\b(?:VALIDITY|NT|TR)\b', ' ', cand, flags=re.I)
+            cleaned = re.sub(r'\s+', ' ', cleaned).strip()
+
+            for class_name in vehicle_class_candidates:
+                class_upper = class_name.upper()
+                if class_upper in cand or class_upper in cleaned:
+                    return class_upper
+
+            # If the term still contains a validity marker alongside a real class, prefer the real part.
+            if cleaned and cleaned not in bare_tokens and len(cleaned) >= 3:
+                return cleaned
+
+            if len(cand) >= 3 and not re.search(r'^(?:MAKER|REGN|DATE|CHASSIS|ENGINE|TN|KL|AP|TS|MH|KA|DL|GJ|HR|UP|MP|\d+)$', cand, re.I):
+                return cand
+            return None
+
         for k, v in smartcard_map.items():
             if re.search(r'Vehicle Class', k, re.I) and v:
-                cand_v = v.strip().title()
-                if not re.search(r'^(?:Maker|Regn|Date|Tn|Kl|Ap|Ts|\d+)', cand_v, re.I):
+                cand_v = _normalize_vehicle_class(v)
+                if cand_v:
                     fields["vehicle_class"] = cand_v
                     break
         if not fields["vehicle_class"]:
             for k, v in form23_map.items():
-                if re.search(r'Class of Vehicle', k, re.I) and v:
-                    fields["vehicle_class"] = v.title()
-                    break
+                if re.search(r'Class of Vehicle|Vehicle Class', k, re.I) and v:
+                    cand_v = _normalize_vehicle_class(v)
+                    if cand_v:
+                        fields["vehicle_class"] = cand_v
+                        break
         if not fields["vehicle_class"]:
             vclass_direct = re.search(r'(?:VEHICLE\s*CLASS|Class\s*of\s*Vehicle)[:\s]*([A-Z0-9/\-\s]{3,35})', full_text, re.I)
             if vclass_direct:
                 cand_vc = vclass_direct.group(1).strip().split("\n")[0]
                 cand_vc = re.sub(r'\s*(?:Regn|Number|Maker|Chassis|Engine).*$', '', cand_vc, flags=re.I).strip()
-                if cand_vc and not re.search(r'^(?:Maker|Regn|Date|Chassis|Engine|TN|KL|AP|TS|MH|KA|DL|GJ|HR|UP|MP|\d+)', cand_vc, re.I):
-                    fields["vehicle_class"] = cand_vc.title()
+                cand_vc = _normalize_vehicle_class(cand_vc)
+                if cand_vc:
+                    fields["vehicle_class"] = cand_vc
         if not fields["vehicle_class"]:
-            vclass_m = re.search(r'\b(MOTOR\s*CAR|MOTOR\s*CYCLE|M-CYCLE|M-CYCLE/SCOOTER|SCOOTER|LMV|LMV-NT|LMV-TR|3W-NT|THREE\s*WHEELER|TRACTOR|HGV|LIGHT\s*MOTOR\s*VEHICLE|HEAVY\s*GOODS\s*VEHICLE)\b', full_text, re.I)
+            vclass_m = re.search(r'\b(MOTOR\s*CAR|MOTOR\s*CYCLE|M-CYCLE|M-CYCLE/SCOOTER|SCOOTER|LMV|LMV-NT|LMV-TR|3W-NT|THREE\s*WHEELER|TRACTOR|HGV|LIGHT\s*MOTOR\s*VEHICLE|HEAVY\s*GOODS\s*VEHICLE|GOODS\s*CARRIAGE|BUS)\b', full_text, re.I)
             if vclass_m:
-                fields["vehicle_class"] = vclass_m.group(1).strip().title()
+                fields["vehicle_class"] = vclass_m.group(1).upper()
+        if fields["vehicle_class"]:
+            normalised_vclass = re.sub(r'[^A-Z0-9]+', ' ', fields["vehicle_class"].upper()).strip()
+            if normalised_vclass in {"NT", "TR", "VALIDITY"} or re.fullmatch(r'(?:NT|TR|VALIDITY(?:\s*(?:NT|TR))?)', normalised_vclass):
+                fields["vehicle_class"] = None
+            else:
+                fields["vehicle_class"] = re.sub(r'\s+', ' ', fields["vehicle_class"]).strip()
+
+        if not fields["vehicle_class"]:
+            vclass_candidates = re.findall(
+                r'\b(MOTOR\s*CAR|MOTOR\s*CYCLE|M-CYCLE|M-CYCLE/SCOOTER|SCOOTER|LIGHT\s*MOTOR\s*VEHICLE|LMV(?:\s*[- ]?\s*(?:NT|TR))?|THREE\s*WHEELER|3W(?:\s*[- ]?\s*(?:NT|TR))?|TRACTOR|HGV|HEAVY\s*GOODS\s*VEHICLE|GOODS\s*CARRIAGE|BUS)\b',
+                full_text,
+                re.I,
+            )
+            if vclass_candidates:
+                best_match = sorted([m.strip().upper() for m in vclass_candidates], key=len, reverse=True)[0]
+                fields["vehicle_class"] = re.sub(r'\s+', ' ', best_match).strip()
 
         # 10. Maker Name
         for k, v in form23_map.items():
