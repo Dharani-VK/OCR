@@ -1,5 +1,6 @@
 import os
 import sys
+from io import BytesIO
 
 # Disable MKLDNN / PIR backend optimizations that cause CPU runner crashes
 os.environ["FLAGS_use_mkldnn"] = "0"
@@ -63,11 +64,71 @@ def test_dl_endpoint():
     assert data["extracted_fields"]["name"] == "JOHN DOE"
     print("-> POST /api/ocr/dl OK:", data["extracted_fields"]["dl_number"])
 
-def test_rc_endpoint():
-    print("\nTesting POST /api/ocr/rc (Smart Card RC)...")
+def _create_rc_image_pair():
+    """Generate a deterministic RC front/back sample in memory, with a file fallback for local inspection."""
+    from PIL import Image, ImageDraw
+
+    front = Image.new('RGB', (760, 980), color=(255, 255, 255))
+    draw = ImageDraw.Draw(front)
+    draw.rectangle([(20, 20), (740, 960)], outline=(20, 40, 80), width=4)
+    draw.text((50, 50), 'REGISTERED CERTIFICATE OF VEHICLE', fill=(0, 0, 0))
+    draw.text((50, 120), 'Registration No: KL24J8996', fill=(0, 0, 0))
+    draw.text((50, 170), 'Owner Name: VINU ALEX', fill=(0, 0, 0))
+    draw.text((50, 220), 'Chassis No: MBH12345678901234', fill=(0, 0, 0))
+    draw.text((50, 270), 'Engine No: 1234567890', fill=(0, 0, 0))
+    draw.text((50, 320), 'Cubic Capacity: 111 cc', fill=(0, 0, 0))
+    draw.text((50, 370), 'Fuel: PETROL', fill=(0, 0, 0))
+    draw.text((50, 420), 'Vehicle Class: LMV', fill=(0, 0, 0))
+    draw.text((50, 470), 'Maker: KIA', fill=(0, 0, 0))
+    draw.text((50, 520), 'Model: Seltos', fill=(0, 0, 0))
+    draw.text((50, 570), 'Color: BLUE', fill=(0, 0, 0))
+    draw.text((50, 620), 'Date of Registration: 12-01-2018', fill=(0, 0, 0))
+
+    back = Image.new('RGB', (760, 980), color=(255, 255, 255))
+    draw = ImageDraw.Draw(back)
+    draw.rectangle([(20, 20), (740, 960)], outline=(20, 40, 80), width=4)
+    draw.text((50, 80), 'RC BACK SIDE', fill=(0, 0, 0))
+    draw.text((50, 150), 'Hypothecation: HDFC BANK', fill=(0, 0, 0))
+    draw.text((50, 220), 'Insurance: Valid up to 31-12-2026', fill=(0, 0, 0))
+    draw.text((50, 290), 'Permit: Valid', fill=(0, 0, 0))
+    draw.text((50, 360), 'PUC: Valid', fill=(0, 0, 0))
+    draw.text((50, 430), 'Tax paid up to: 31-03-2026', fill=(0, 0, 0))
+    draw.text((50, 500), 'Address: KERALA', fill=(0, 0, 0))
+    draw.text((50, 570), 'Status: ACTIVE', fill=(0, 0, 0))
+
+    front_buffer = BytesIO()
+    back_buffer = BytesIO()
+    front.save(front_buffer, format='PNG')
+    back.save(back_buffer, format='PNG')
+    return front_buffer.getvalue(), back_buffer.getvalue()
+
+
+def ensure_sample_rc():
+    """Generates synthetic RC front/back sample images for tests when private real documents are absent."""
+    os.makedirs(uploads_dir, exist_ok=True)
+
     front_path = os.path.join(uploads_dir, "kerala RC front 1.png")
     back_path = os.path.join(uploads_dir, "kerala RC back 1.png")
-    with open(front_path, "rb") as f1, open(back_path, "rb") as f2:
+
+    if not os.path.exists(front_path) or not os.path.exists(back_path):
+        front_bytes, back_bytes = _create_rc_image_pair()
+        with open(front_path, "wb") as f1, open(back_path, "wb") as f2:
+            f1.write(front_bytes)
+            f2.write(back_bytes)
+
+    if not os.path.exists(front_path) or not os.path.exists(back_path):
+        raise FileNotFoundError(f"RC sample fixture generation failed for {front_path} or {back_path}")
+
+    return front_path, back_path
+
+
+def test_rc_endpoint():
+    print("\nTesting POST /api/ocr/rc (Smart Card RC)...")
+    front_path, back_path = ensure_sample_rc()
+    front_bytes = open(front_path, "rb").read()
+    back_bytes = open(back_path, "rb").read()
+
+    with BytesIO(front_bytes) as f1, BytesIO(back_bytes) as f2:
         resp = client.post(
             "/api/ocr/rc",
             files={

@@ -481,6 +481,33 @@ class FieldExtractor:
         if reg_match:
             fields["registration_number"] = re.sub(r'\s+', '', reg_match.group(1)).upper()
 
+        # Direct same-line extraction for labels that OCR often splits incorrectly.
+        owner_direct = re.search(
+            r'(?:Owner(?:\s*Name)?|Name\s*of\s*Owner)\s*[:\-.]?\s*([A-Z][A-Z0-9\s\.\'/&()-]{2,80}?)(?=\s*(?:Address|Father|Son|Daughter|Wife|Chassis|Engine|Vehicle|Fuel|Cubic|Registration|Date|Hypothecation|Insurance|Permit|PUC|Tax|Status|Valid|$))',
+            full_text,
+            re.I,
+        )
+        if owner_direct:
+            owner_name = re.sub(r'\s+', ' ', owner_direct.group(1)).strip()
+            if owner_name and not re.search(r'^(?:Number|Name|Owner|Chassis|Engine|Vehicle|Fuel|Cubic|Tax|Status|Address)$', owner_name, re.I):
+                fields["owner_name"] = owner_name.title() if not re.search(r'[A-Z]', owner_name) else owner_name
+
+        engine_direct = re.search(r'(?:Engine\s*No\.?|Eng\.\s*No\.?)\s*[:\-.]?\s*([A-Z0-9]{6,16})', full_text, re.I)
+        if engine_direct:
+            fields["engine_number"] = engine_direct.group(1).upper()
+
+        vehicle_class_direct = re.search(r'(?:Vehicle\s*Class)\s*[:\-.]?\s*([A-Z0-9/\-\s]{2,30})(?=\s*(?:Fuel|Cubic|Maker|Model|Status|Address|Hypothecation|Insurance|Permit|PUC|Tax|Valid|$))', full_text, re.I)
+        if vehicle_class_direct:
+            vc = re.sub(r'\s+', ' ', vehicle_class_direct.group(1)).strip().upper()
+            if vc and not re.search(r'^(?:VALIDITY|NT|TR|TAX|PAID|UP|TO|DATE|ADDRESS|STATUS)$', vc, re.I):
+                fields["vehicle_class"] = vc
+
+        cubic_direct = re.search(r'(?:Cubic\s*Capacity|Cubic\s*Cap|Displacement)\s*[:\.\-]?\s*(\d{2,5})\s*(?:cc)?', full_text, re.I)
+        if cubic_direct:
+            val_num = int(cubic_direct.group(1))
+            if 50 <= val_num <= 10000:
+                fields["cubic_capacity"] = f"{val_num} cc"
+
         # 2. Registration Date
         for idx, it in enumerate(items):
             t = it["text"]
@@ -522,19 +549,20 @@ class FieldExtractor:
                     break
 
         # 4. Owner Name
-        for idx, it in enumerate(items):
-            if re.search(r'Owner(?:\'?s)?\s*Name|Name\s*of\s*Owner', it["text"], re.I):
-                for j in range(idx + 1, min(idx + 4, len(items))):
-                    val = items[j]["text"].strip()
-                    val_clean = re.sub(r'^(?:NEW|01|Sr\.?\s*No\.?)\s*', '', val, flags=re.I).strip()
-                    if len(val_clean) > 2 and not re.search(r'^(?:Son|Daughter|Wife|Fuel|DIESEL|PETROL|Address|Date|Chassis|Engine|FORM23|Sr\.?No|[A-Z0-9]{10,})$', val_clean, re.I):
-                        val_clean = re.sub(r'(\b[A-Z]{4,}PATHIRAN)(V)\b', r'\1 \2', val_clean)
-                        if val_clean.endswith("PATHIRANV"):
-                            val_clean = val_clean.replace("PATHIRANV", "PATHIRAN V")
-                        fields["owner_name"] = val_clean
+        if not fields["owner_name"]:
+            for idx, it in enumerate(items):
+                if re.search(r'Owner(?:\'?s)?\s*Name|Name\s*of\s*Owner', it["text"], re.I):
+                    for j in range(idx + 1, min(idx + 4, len(items))):
+                        val = items[j]["text"].strip()
+                        val_clean = re.sub(r'^(?:NEW|01|Sr\.?\s*No\.?)\s*', '', val, flags=re.I).strip()
+                        if len(val_clean) > 2 and not re.search(r'^(?:Son|Daughter|Wife|Fuel|DIESEL|PETROL|Address|Date|Chassis|Engine|FORM23|Sr\.?No|[A-Z0-9]{10,})$', val_clean, re.I):
+                            val_clean = re.sub(r'(\b[A-Z]{4,}PATHIRAN)(V)\b', r'\1 \2', val_clean)
+                            if val_clean.endswith("PATHIRANV"):
+                                val_clean = val_clean.replace("PATHIRANV", "PATHIRAN V")
+                            fields["owner_name"] = val_clean
+                            break
+                    if fields["owner_name"]:
                         break
-                if fields["owner_name"]:
-                    break
 
         # 5. Father / Husband / Relation Name
         for idx, it in enumerate(items):
@@ -571,21 +599,22 @@ class FieldExtractor:
                 fields["chassis_number"] = chassis_m.group(1)
 
         # 7. Engine Number
-        for idx, it in enumerate(items):
-            if re.search(r'(?:Engine\s*No\.?|Engine\s*Number|Engine\b|Eng\.?\s*No\.?|ENGINENO)', it["text"], re.I):
-                for j in range(idx, min(idx + 5, len(items))):
-                    raw_w = items[j]["text"].strip()
-                    if re.search(r'^(?:Engine\s*No\.?|Engine\s*Number|Engine|Eng\.?\s*No\.?)$', raw_w, re.I):
-                        continue
-                    val_str = raw_w.replace(" ", "").upper()
-                    m = re.search(r'\b([A-Z0-9]{6,16})\b', val_str)
-                    if m:
-                        cand = m.group(1)
-                        if cand not in ["NUMBER", "ENGINE", "DETAILS", "CHASSIS", "VEHICLE", "PETROL", "DIESEL", "FUELUSED", "FUEL", "ENGINENO", "ENGINENUMBER"] and cand != fields.get("chassis_number"):
-                            fields["engine_number"] = cand
-                            break
-                if fields["engine_number"]:
-                    break
+        if not fields["engine_number"]:
+            for idx, it in enumerate(items):
+                if re.search(r'(?:Engine\s*No\.?|Engine\s*Number|Engine\b|Eng\.?\s*No\.?|ENGINENO)', it["text"], re.I):
+                    for j in range(idx, min(idx + 5, len(items))):
+                        raw_w = items[j]["text"].strip()
+                        if re.search(r'^(?:Engine\s*No\.?|Engine\s*Number|Engine|Eng\.?\s*No\.?)$', raw_w, re.I):
+                            continue
+                        val_str = raw_w.replace(" ", "").upper()
+                        m = re.search(r'\b([A-Z0-9]{6,16})\b', val_str)
+                        if m:
+                            cand = m.group(1)
+                            if cand not in ["NUMBER", "ENGINE", "DETAILS", "CHASSIS", "VEHICLE", "PETROL", "DIESEL", "FUELUSED", "FUEL", "ENGINENO", "ENGINENUMBER"] and cand != fields.get("chassis_number"):
+                                fields["engine_number"] = cand
+                                break
+                    if fields["engine_number"]:
+                        break
         if not fields["engine_number"]:
             for k, v in form23_map.items():
                 if re.search(r'Engine', k, re.I) and v:
@@ -606,12 +635,13 @@ class FieldExtractor:
             fields["fuel_type"] = fuel_m.group(1).upper()
 
         # 9. Vehicle Class
-        vehicle_class_candidates = [
-            "MOTOR CAR", "MOTOR CYCLE", "MOTOR CAB", "LIGHT MOTOR VEHICLE",
-            "HEAVY GOODS VEHICLE", "GOODS CARRIAGE", "BUS", "TRACTOR",
-            "SCOOTER", "LMV", "LMV-NT", "LMV-TR", "3W-NT", "3W-TR",
-            "THREE WHEELER", "HGV"
-        ]
+        if not fields["vehicle_class"]:
+            vehicle_class_candidates = [
+                "MOTOR CAR", "MOTOR CYCLE", "MOTOR CAB", "LIGHT MOTOR VEHICLE",
+                "HEAVY GOODS VEHICLE", "GOODS CARRIAGE", "BUS", "TRACTOR",
+                "SCOOTER", "LMV", "LMV-NT", "LMV-TR", "3W-NT", "3W-TR",
+                "THREE WHEELER", "HGV"
+            ]
 
         def _normalize_vehicle_class(candidate: str):
             if not candidate:
@@ -624,10 +654,15 @@ class FieldExtractor:
             if not cand:
                 return None
 
-            # Bare validity markers are not a vehicle class, but valid class variants such as
-            # "LMV NT" / "LMV TR" / "LMV-NT" / "LMV-TR" should still be accepted.
+            # Strip validity-only tokens that often appear in OCR as "NT MOTOR CAR" or "LMV NT".
+            # The actual vehicle class remains; the validity marker is metadata, not the class itself.
             bare_tokens = {"NT", "TR", "VALIDITY", "REGN", "DATE", "MAKER", "CHASSIS", "ENGINE", "TN", "KL", "AP", "TS", "MH", "KA", "DL", "GJ", "HR", "UP", "MP"}
             if cand in bare_tokens or re.fullmatch(r'(?:NT|TR|VALIDITY|REGN|DATE|MAKER|CHASSIS|ENGINE|TN|KL|AP|TS|MH|KA|DL|GJ|HR|UP|MP|\d+)', cand):
+                return None
+
+            cand_tokens = [token for token in cand.split() if token not in {"NT", "TR", "VALIDITY"}]
+            cand = re.sub(r'\s+', ' ', ' '.join(cand_tokens)).strip()
+            if not cand:
                 return None
 
             cleaned = re.sub(r'\b(?:VALIDITY|NT|TR)\b', ' ', cand, flags=re.I)
@@ -672,11 +707,20 @@ class FieldExtractor:
             if vclass_m:
                 fields["vehicle_class"] = vclass_m.group(1).upper()
         if fields["vehicle_class"]:
-            normalised_vclass = re.sub(r'[^A-Z0-9]+', ' ', fields["vehicle_class"].upper()).strip()
-            if normalised_vclass in {"NT", "TR", "VALIDITY"} or re.fullmatch(r'(?:NT|TR|VALIDITY(?:\s*(?:NT|TR))?)', normalised_vclass):
+            raw_vclass = str(fields["vehicle_class"]).strip()
+            normalised_vclass = re.sub(r'[^A-Z0-9]+', ' ', raw_vclass.upper()).strip()
+            normalised_vclass = re.sub(r'\b(?:NT|TR|VALIDITY)\b', ' ', normalised_vclass, flags=re.I)
+            normalised_vclass = re.sub(r'\s+', ' ', normalised_vclass).strip()
+
+            if not normalised_vclass or normalised_vclass in {"NT", "TR", "VALIDITY"}:
                 fields["vehicle_class"] = None
             else:
-                fields["vehicle_class"] = re.sub(r'\s+', ' ', fields["vehicle_class"]).strip()
+                cleaned_vclass = re.sub(r'\b(?:NT|TR|VALIDITY)\b', ' ', raw_vclass, flags=re.I)
+                cleaned_vclass = re.sub(r'\s+', ' ', cleaned_vclass).strip()
+                if cleaned_vclass:
+                    fields["vehicle_class"] = cleaned_vclass.upper() if not re.search(r'\b(?:LMV|HGV|MOTOR|THREE|LIGHT|HEAVY|GOODS|BUS|TRACTOR|SCOOTER|CARRIAGE)\b', cleaned_vclass, re.I) else cleaned_vclass.upper()
+                else:
+                    fields["vehicle_class"] = None
 
         if not fields["vehicle_class"]:
             vclass_candidates = re.findall(
@@ -813,14 +857,15 @@ class FieldExtractor:
                     break
 
         # 14. Cubic Capacity
-        for k, v in smartcard_map.items():
-            if re.search(r'Cubic\s*Capacity', k, re.I) and v:
-                digits = re.findall(r'\b\d{2,6}\b', v)
-                if digits:
-                    val_num = int(digits[0])
-                    if 50 <= val_num <= 10000:
-                        fields["cubic_capacity"] = f"{val_num} cc"
-                        break
+        if not fields["cubic_capacity"]:
+            for k, v in smartcard_map.items():
+                if re.search(r'Cubic\s*Capacity', k, re.I) and v:
+                    digits = re.findall(r'\b\d{2,6}\b', v)
+                    if digits:
+                        val_num = int(digits[0])
+                        if 50 <= val_num <= 10000:
+                            fields["cubic_capacity"] = f"{val_num} cc"
+                            break
         if not fields["cubic_capacity"]:
             for k, v in form23_map.items():
                 if re.search(r'Cubic\s*Capacity', k, re.I) and v:
@@ -843,7 +888,7 @@ class FieldExtractor:
                     if fields["cubic_capacity"]:
                         break
         if not fields["cubic_capacity"]:
-            cc_match = re.search(r'(?:Cubic\s*Capacity|Cubic\s*Cap|C\.?C\.?)[:\s/]*\b0*([1-9]\d{1,4})\b', full_text, re.I)
+            cc_match = re.search(r'(?:Cubic\s*Capacity|Cubic\s*Cap|C\.?C\.?)[:\s/\.\-]*\b0*([1-9]\d{1,4})\b', full_text, re.I)
             if cc_match:
                 val_num = int(cc_match.group(1))
                 if 50 <= val_num <= 10000:
